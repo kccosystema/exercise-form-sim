@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise form simulator</title>
+<meta name="claude:search" content="An interactive side-view simulator of strength exercises: squat, deadlift, bench press, overhead press, bent-over row, push-up, pull-up and biceps curl. An animated figure moves through each rep while muscles shade from grey to red by effort and rings on the joints grow with the estimated load. Switch between correct form and common mistakes to see how the joint loads change, scrub through the rep, and change the weight. A biomechanics and lifting technique explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a lab bench. Wide stage with the moving figure on the left, a column of live instruments on the right. */
+:root{
+  --bg:#edf0f3; --panel:#ffffff; --stage:#f8fafb; --ink:#15202b; --muted:#5a6775; --line:#d6dce3;
+  --accent:#0b7a75; --accent-ink:#ffffff; --joint:#2557d6; --warn:#cf3327; --warn-bg:#fdeceb;
+  --body:#cbd3dc; --body-edge:#8e9baa; --idle:#aeb8c3; --good:#1c8a4b;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --text:"Barlow","Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0e141b; --panel:#161e28; --stage:#111922; --ink:#e7edf3; --muted:#93a1b1; --line:#2a3644;
+    --accent:#3cc4bb; --accent-ink:#06201f; --joint:#7ea6ff; --warn:#ff6b5e; --warn-bg:#3a1a18;
+    --body:#3a4756; --body-edge:#62738a; --idle:#4b5a6b; --good:#4fcf86;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0e141b; --panel:#161e28; --stage:#111922; --ink:#e7edf3; --muted:#93a1b1; --line:#2a3644;
+  --accent:#3cc4bb; --accent-ink:#06201f; --joint:#7ea6ff; --warn:#ff6b5e; --warn-bg:#3a1a18;
+  --body:#3a4756; --body-edge:#62738a; --idle:#4b5a6b; --good:#4fcf86;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--text);font-size:15px;line-height:1.45}
+.app{max-width:1280px;margin:0 auto;padding:20px 20px 32px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+h1{font-family:var(--display);font-weight:700;font-size:34px;line-height:1;margin:0;letter-spacing:.01em;text-transform:uppercase}
+header p{margin:0;color:var(--muted);max-width:65ch}
+h2{font-family:var(--display);font-weight:600;font-size:17px;letter-spacing:.06em;text-transform:uppercase;margin:0;color:var(--muted)}
+h3{font-family:var(--display);font-weight:700;font-size:26px;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:999px;cursor:pointer;font-weight:500}
+.tabs button:hover{border-color:var(--accent)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+@media (max-width:940px){.grid{grid-template-columns:minmax(0,1fr)}}
+.stage-col,.side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.stage{position:relative;background:var(--stage);border:1px solid var(--line);border-radius:10px;height:clamp(360px,64vh,640px);overflow:hidden}
+.stage canvas{display:block;width:100%;height:100%}
+.badge{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:1px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:60%}
+.badge b{font-family:var(--display);font-size:20px;line-height:1.1;letter-spacing:.02em;text-transform:uppercase}
+.badge span{font-size:12.5px;color:var(--muted)}
+.legend{position:absolute;right:12px;top:12px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 9px}
+.legend i{display:block;width:70px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--idle),#f1b234,#e23c30)}
+
+.bar-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.play{width:38px;height:38px;border-radius:50%;border:none;background:var(--accent);color:var(--accent-ink);cursor:pointer;display:grid;place-items:center;flex:none}
+.play svg{width:16px;height:16px;fill:currentColor}
+.scrubwrap{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:4px}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.phases{display:grid;grid-template-columns:4fr 1fr 4fr 1fr;gap:3px;font-size:11.5px;color:var(--muted)}
+.phases span{border-top:3px solid var(--line);padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phases span.on{border-color:var(--accent);color:var(--ink);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.seg button{border:none;background:transparent;padding:5px 10px;cursor:pointer;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 11px 4px 8px;cursor:pointer;font-size:13.5px;user-select:none}
+.chip input{accent-color:var(--accent);margin:0}
+.loadbox{display:flex;align-items:center;gap:8px;flex:1 1 240px;min-width:0}
+.loadbox label{font-size:13.5px;color:var(--muted);white-space:nowrap}
+.loadbox output{font-weight:600;font-variant-numeric:tabular-nums;min-width:58px;text-align:right}
+.readouts{display:flex;flex-wrap:wrap;gap:6px}
+.readouts div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;display:flex;gap:8px;align-items:baseline;font-size:13px;color:var(--muted)}
+.readouts b{color:var(--ink);font-variant-numeric:tabular-nums;font-size:15px}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card p{margin:0}
+.muted{color:var(--muted)}
+.cue{border-left:3px solid var(--accent);padding-left:10px}
+.cue small{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.faults{display:flex;flex-direction:column;gap:6px}
+.faults button{display:flex;align-items:center;gap:9px;text-align:left;border:1px solid var(--line);background:transparent;border-radius:8px;padding:8px 10px;cursor:pointer;font-weight:500}
+.faults button::before{content:"";width:10px;height:10px;border-radius:50%;border:2px solid var(--muted);flex:none}
+.faults button[aria-pressed="true"]{border-color:var(--warn);background:var(--warn-bg)}
+.faults button[aria-pressed="true"]::before{background:var(--warn);border-color:var(--warn)}
+.faults button.ok[aria-pressed="true"]{border-color:var(--good);background:transparent}
+.faults button.ok[aria-pressed="true"]::before{background:var(--good);border-color:var(--good)}
+.why{font-size:14px;display:flex;flex-direction:column;gap:6px}
+.why b{font-weight:600}
+.rows{display:flex;flex-direction:column;gap:7px}
+.r{display:grid;grid-template-columns:104px minmax(0,1fr) 74px;gap:8px;align-items:center;font-size:13.5px;border-radius:6px}
+.r .nm{display:flex;flex-direction:column;line-height:1.15}
+.r .nm small{color:var(--muted);font-size:11.5px}
+.r .track{position:relative;height:10px;border-radius:5px;background:var(--bg);overflow:hidden}
+.r .fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--joint);width:0}
+.r .tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);display:none}
+.r .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;line-height:1.1}
+.r .val small{display:block;font-weight:500;font-size:11.5px;color:var(--warn)}
+.r.flag .nm b{color:var(--warn)}
+.r.mus{cursor:default;padding:2px 4px;margin:0 -4px}
+.r.mus:hover{background:var(--bg)}
+.r b{font-weight:600}
+ul.check{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.note{color:var(--muted);font-size:12.5px;max-width:95ch;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Exercise form simulator</h1>
+    <p>Pick a lift, watch the rep from the side, and see which muscles work and where the load lands on each joint.</p>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Exercise"></nav>
+
+  <main class="grid">
+    <section class="stage-col">
+      <div class="stage" id="stage">
+        <canvas id="cv" aria-label="Animated side view of the exercise"></canvas>
+        <div class="badge"><b id="phName"></b><span id="phType"></span></div>
+        <div class="legend"><span>Muscle effort</span><i></i></div>
+      </div>
+
+      <div class="bar-row">
+        <button class="play" id="play" aria-label="Pause"></button>
+        <div class="scrubwrap">
+          <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position in the rep">
+          <div class="phases" id="phases"></div>
+        </div>
+        <div class="seg" id="speed" role="group" aria-label="Playback speed">
+          <button data-v="0.4" aria-pressed="false">Slow</button>
+          <button data-v="1" aria-pressed="true">1×</button>
+          <button data-v="2" aria-pressed="false">2×</button>
+        </div>
+      </div>
+
+      <div class="bar-row">
+        <label class="chip"><input type="checkbox" id="tMus" checked>Muscles</label>
+        <label class="chip"><input type="checkbox" id="tJoint" checked>Joint load</label>
+        <label class="chip"><input type="checkbox" id="tMech" checked>Load line and moment arms</label>
+        <div class="loadbox">
+          <label for="load" id="loadLabel">Bar weight</label>
+          <input type="range" id="load" min="0" max="100" value="50">
+          <output id="loadOut" for="load"></output>
+          <div class="seg" id="units" role="group" aria-label="Units">
+            <button data-v="lb" aria-pressed="true">lb</button>
+            <button data-v="kg" aria-pressed="false">kg</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="readouts" id="readouts"></div>
+      <div class="card">
+        <h2>Setup and form</h2>
+        <ul class="check" id="check"></ul>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="card">
+        <h3 id="exName"></h3>
+        <p class="muted" id="exTag"></p>
+        <div class="cue"><small id="cuePhase"></small><span id="cueText"></span></div>
+      </div>
+      <div class="card">
+        <h2>Form check</h2>
+        <div class="faults" id="faults"></div>
+        <div class="why" id="why"></div>
+      </div>
+      <div class="card">
+        <h2>Joint load</h2>
+        <div class="rows" id="joints"></div>
+        <p class="note">Turning force in newton-metres, per side. Lower back is the total.</p>
+      </div>
+      <div class="card">
+        <h2>Muscles</h2>
+        <div class="rows" id="muscles"></div>
+      </div>
+    </aside>
+  </main>
+
+  <p class="note">Joint loads are static estimates for an 80 kg (176 lb), 1.75 m lifter, worked out from standard body-segment weights and how far the load sits from each joint. They leave out acceleration and individual build, so use them to compare positions, not as a measurement of you. Muscle shading follows those loads and typical EMG rankings for each lift. This is a teaching model and not medical advice.</p>
+</div>
+
+<script>
+'use strict';
+/* ---------- maths ---------- */
+const D=Math.PI/180,G=9.81,BM=80,KG_LB=2.20462;
+const L={shank:.43,thigh:.43,trunk:.50,upper:.325,fore:.325,neck:.245};
+const LA=L.upper+L.fore;
+const MS={head:.081,trunk:.497,upper:.028,fore:.022,thigh:.1,shank:.0465,foot:.0145};
+const MID=.07;
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const lerp=(a,b,t)=>a+(b-a)*t;
+const lerpV=(a,b,t)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+const sin=Math.sin,cos=Math.cos;
+
+function ik2(a,b,l1,l2,dir){
+  const dx=b[0]-a[0],dy=b[1]-a[1];let d=Math.hypot(dx,dy)||1e-6;const ux=dx/d,uy=dy/d;
+  d=clamp(d,Math.abs(l1-l2)+1e-4,l1+l2-1e-4);
+  const a0=(l1*l1-l2*l2+d*d)/(2*d),h=Math.sqrt(Math.max(0,l1*l1-a0*a0));
+  return [a[0]+ux*a0-dir*h*uy,a[1]+uy*a0+dir*h*ux,a[2]];
+}
+function ik3(s,h,l1,l2,pole){
+  const dv=sub(h,s);let d=len(dv)||1e-6;const a=mul(dv,1/d);
+  d=clamp(d,1e-3,l1+l2-1e-4);
+  const a0=(l1*l1-l2*l2+d*d)/(2*d),r=Math.sqrt(Math.max(0,l1*l1-a0*a0));
+  let p=sub(pole,mul(a,dot(pole,a)));const pl=len(p);p=pl<1e-6?[0,-1,0]:mul(p,1/pl);
+  return add(add(s,mul(a,a0)),mul(p,r));
+}
+function trunkAt(p,t){
+  const a=p.hip,c=p.ctl,b=p.sh,m=1-t;
+  const P=[m*m*a[0]+2*t*m*c[0]+t*t*b[0],m*m*a[1]+2*t*m*c[1]+t*t*b[1],0];
+  let tx=2*m*(c[0]-a[0])+2*t*(b[0]-c[0]),ty=2*m*(c[1]-a[1])+2*t*(b[1]-c[1]);
+  const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
+  return {p:P,u:[tx,ty,0],n:[ty,-tx,0]};
+}
+function segAt(a,b,t){
+  const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
+  return {p:[lerp(a[0],b[0],t),lerp(a[1],b[1],t),0],n:[-dy/l,dx/l,0]};
+}
+function finish(p){
+  const d=sub(p.sh,p.hip),l=Math.hypot(d[0],d[1])||1,post=[-d[1]/l,d[0]/l,0];
+  const mid=add(lerpV(p.hip,p.sh,.45),mul(post,p.bow||0));
+  p.ctl=[(mid[0]-.3025*p.hip[0]-.2025*p.sh[0])/.495,(mid[1]-.3025*p.hip[1]-.2025*p.sh[1])/.495,0];
+  const top=trunkAt(p,1);
+  p.head=[p.sh[0]+top.u[0]*L.neck,p.sh[1]+top.u[1]*L.neck,0];
+  if(!p.toe){p.heel=[p.ankle[0]-.05,.03,0];p.toe=[p.ankle[0]+.19,.03,0];}
+  p.lumbar=trunkAt(p,.2).p;
+  return p;
+}
+function angle3(a,b,c){const u=sub(a,b),w=sub(c,b);return Math.acos(clamp(dot(u,w)/(len(u)*len(w)||1),-1,1))/D;}
+
+/* ---------- exercises ---------- */
+const ANK=[0,.07,0];
+function standLegs(shankDeg,thighDeg){
+  const sa=shankDeg*D,ta=thighDeg*D;
+  const knee=[ANK[0]+L.shank*sin(sa),ANK[1]+L.shank*cos(sa),0];
+  const hip=[knee[0]-L.thigh*sin(ta),knee[1]+L.thigh*cos(ta),0];
+  return {ankle:ANK.slice(),knee,hip};
+}
+
+const EX={
+squat:{
+  name:'Back squat',tab:'Squat',
+  tag:'Knees and hips bend together while the bar stays over the middle of the foot.',
+  view:[-.85,.85,-.1,1.9],plateR:.225,support:'feet',spine:'upper',legs:'upper',
+  load:{type:'bar',label:'Bar weight',def:100,max:220,heavy:160},
+  arms:['hip','knee'],readouts:['knee','hip','trunk'],
+  muscles:{quads:[.95,'prime','knee'],glutes:[.85,'prime','hip'],hams:[.45,'syn','hip'],erectors:[.6,'stab','lumbar'],abs:[.4,'stab','const'],calves:[.3,'stab','ankle'],traps:[.25,'stab','const']},
+  phases:[['Descend','ecc','Break at the hips and knees together. Keep the chest up and let the knees travel forward over the toes.'],
+          ['Bottom','hold','Hip crease just below the knee. Stay tight; do not relax or bounce.'],
+          ['Drive up','con','Push the floor away. Chest and hips rise at the same speed.'],
+          ['Stand tall','rest','Finish with hips and knees straight, ribs stacked over the pelvis.']],
+  check:['Bar rests on the upper traps, hands just outside the shoulders','Feet about shoulder width, toes turned out 15–30°','Take a big breath and brace the trunk before each rep','Knees track in line with the toes and heels stay down','Bar travels in a straight line over mid-foot'],
+  faults:[
+    {key:'lean',label:'Chest drops, bar drifts forward',why:'The bar moves ahead of mid-foot, so the hips and lower back end up farther from the load. The back takes over work the legs should be doing.',fix:'Drive the upper back into the bar and bring the chest up at the same rate as the hips.'},
+    {key:'wink',label:'Lower back rounds at the bottom',why:'Past the depth the hips allow, the pelvis tucks under and the lumbar spine flexes while it is loaded.',fix:'Stop just above the point where the pelvis tucks, and work on ankle and hip mobility to earn more depth.',risk:{lumbar:'Spine flexing under load'}}],
+  pose(t,f){
+    const p=standLegs(lerp(6,33,t),lerp(0,100,t));
+    const target=MID+(f==='lean'?.13*smooth(t*1.3):0);
+    let lo=-.3,hi=1.5;
+    for(let i=0;i<30;i++){const m=(lo+hi)/2;(p.hip[0]+(L.trunk+.02)*sin(m)-.055*cos(m)<target)?lo=m:hi=m;}
+    const ph=(lo+hi)/2;
+    p.sh=[p.hip[0]+L.trunk*sin(ph),p.hip[1]+L.trunk*cos(ph),.19];
+    p.bar=[p.sh[0]+.02*sin(ph)-.055*cos(ph),p.sh[1]+.02*cos(ph)+.055*sin(ph),0];
+    p.barOn='back';
+    p.hand=[p.bar[0],p.bar[1],.33];
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,[-.3,-1,.2]);
+    p.bow=f==='wink'?.075*smooth((t-.5)/.5):0;
+    return p;
+  }
+},
+deadlift:{
+  name:'Conventional deadlift',tab:'Deadlift',
+  tag:'A hip hinge. The back holds its shape while the hips and knees straighten to lift the bar.',
+  view:[-.85,.85,-.1,1.9],plateR:.225,support:'feet',spine:'upper',legs:'upper',
+  load:{type:'bar',label:'Bar weight',def:120,max:260,heavy:190},
+  arms:['hip','lumbar'],readouts:['hip','knee','trunk'],
+  muscles:{glutes:[.9,'prime','hip'],hams:[.8,'prime','hip'],erectors:[.9,'prime','lumbar'],quads:[.6,'syn','knee'],lats:[.55,'stab','shoulder'],traps:[.65,'stab','const'],forearms:[.75,'stab','const'],abs:[.4,'stab','const']},
+  phases:[['Pull','con','Push the floor away and keep the bar against the legs. Shoulders and hips rise together.'],
+          ['Lockout','hold','Stand tall with glutes tight. Do not lean back.'],
+          ['Lower','ecc','Hips go back first, then bend the knees once the bar passes them.'],
+          ['Reset','rest','Bar over mid-foot, shins touching it, back flat, lats tight.']],
+  check:['Bar starts over mid-foot, about 2–3 cm from the shins','Shoulders sit slightly in front of the bar','Back flat from hips to head, arms long and straight','Pull the slack out of the bar before it leaves the floor','Bar stays in contact with the legs all the way up'],
+  faults:[
+    {key:'round',label:'Lower back rounds',why:'When the spine flexes, the erectors stop holding the load and the discs and ligaments take it instead. The moment on the back is the same, but passive tissue is carrying it.',fix:'Lift the chest, pull the hips down a little, and squeeze the lats before the bar moves. Drop the weight until the back stays flat.',risk:{lumbar:'Spine flexing under load'}},
+    {key:'away',label:'Bar drifts away from the legs',why:'Every centimetre the bar moves forward adds to the distance from the hips and lower back, so both have to work harder to lift the same weight.',fix:'Keep the lats tight and drag the bar up the shins and thighs.'}],
+  pose(t,f){
+    const away=f==='away'?.14*(1-t*t):0;
+    const bar=[lerp(.07,.10,t)+away,lerp(.225,.78,t),0];
+    const dx=lerp(.06,-.05,t),dz=.03;
+    const p={ankle:ANK.slice()};
+    p.sh=[bar[0]+dx,bar[1]+Math.sqrt(LA*LA-dx*dx-dz*dz),.19];
+    const sa=lerp(9,1,t)*D;
+    p.knee=[L.shank*sin(sa),ANK[1]+L.shank*cos(sa),0];
+    p.hip=ik2(p.knee,p.sh,L.thigh,L.trunk,1);
+    p.bar=bar;p.barOn='hands';
+    p.hand=[bar[0],bar[1],.22];
+    p.elbow=lerpV(p.sh,p.hand,.5);
+    p.bow=f==='round'?.08*(1-.6*t):0;
+    return p;
+  }
+},
+bench:{
+  name:'Bench press',tab:'Bench press',
+  tag:'A horizontal press. The bar travels from the lower chest to straight over the shoulders.',
+  view:[-.65,1.25,-.1,1.6],plateR:.225,support:'bench',spine:'none',legs:'none',
+  load:{type:'bar',label:'Bar weight',def:80,max:180,heavy:120},
+  arms:['shoulder'],readouts:['elbow','flare'],
+  muscles:{pecs:[.95,'prime','shoulder'],triceps:[.8,'prime','shoulder'],delts:[.7,'syn','shoulder'],lats:[.3,'stab','const'],forearms:[.3,'stab','const']},
+  phases:[['Lower','ecc','Bring the bar to the lower chest. Elbows stay under the bar, roughly 45–60° from the body.'],
+          ['Touch','hold','Light touch on the chest. Shoulder blades stay pinned back and down.'],
+          ['Press','con','Drive the bar up and slightly back toward the shoulders.'],
+          ['Lockout','rest','Arms straight, bar balanced directly over the shoulder joints.']],
+  check:['Eyes under the bar, feet flat on the floor','Shoulder blades squeezed together and down into the bench','Grip a little wider than the shoulders, wrists stacked over elbows','Forearms stay vertical when the bar is on the chest','Hips stay on the bench for the whole rep'],
+  faults:[
+    {key:'flare',label:'Elbows flared straight out',why:'Touching high on the chest with the elbows at 90° pinches the front of the shoulder and puts the whole load on the joint at its weakest angle.',fix:'Touch lower on the chest and tuck the elbows to about 45–60° from the body.',risk:{shoulder:'Shoulder pinched at 90°'}},
+    {key:'butt',label:'Hips lift off the bench',why:'Driving the hips up shortens the lift by over-arching the lower back, which is jammed into extension while the legs push.',fix:'Keep the glutes on the pad and push the feet forward, not down.',risk:{lumbar:'Over-arched under leg drive'}}],
+  pose(t,f){
+    const p={sh:[0,.55,.19],hip:[.5,.535+(f==='butt'?.11*smooth(t*1.5):0),0],knee:[.93,.5,0],ankle:[.87,.075,0]};
+    p.bow=f==='butt'?-.06:-.03;
+    const topY=.55+Math.sqrt(LA*LA-.11*.11)-.008;
+    const tx=f==='flare'?0:.10;
+    p.bar=[tx*Math.pow(t,1.2),lerp(topY,.695,t),0];p.barOn='hands';
+    p.hand=[p.bar[0],p.bar[1],.30];
+    const below=sub(add(p.hand,[0,-L.fore,0]),lerpV(p.sh,p.hand,.5));
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,below);
+    return p;
+  }
+},
+ohp:{
+  name:'Overhead press',tab:'Overhead press',
+  tag:'A vertical press. The bar finishes stacked over the shoulders, hips and mid-foot.',
+  view:[-.9,.9,-.1,2.4],plateR:.225,support:'feet',spine:'upper',legs:'upper',
+  load:{type:'bar',label:'Bar weight',def:50,max:110,heavy:75},
+  arms:['shoulder','lumbar'],readouts:['elbow','trunk'],
+  muscles:{delts:[.95,'prime','shoulder'],triceps:[.8,'prime','shoulder'],traps:[.65,'syn','const'],pecs:[.35,'syn','shoulder'],abs:[.5,'stab','const'],erectors:[.4,'stab','lumbar'],glutes:[.3,'stab','const']},
+  phases:[['Press','con','Press straight up, moving the head back just enough to let the bar pass, then push the head through.'],
+          ['Lockout','hold','Arms straight, shrug up slightly. Bar over the shoulder joints.'],
+          ['Lower','ecc','Bring the bar back down the same path to the collarbones.'],
+          ['Rack','rest','Bar on the upper chest, elbows slightly in front of the bar, glutes and abs tight.']],
+  check:['Bar rests on the collarbones and front of the shoulders','Grip just outside the shoulders, forearms vertical','Squeeze the glutes and abs so the ribs stay down','Bar path is nearly vertical and close to the face','Finish with the bar over the shoulders, not in front of them'],
+  faults:[
+    {key:'arch',label:'Leaning back with ribs flared',why:'Leaning back turns the press into a standing incline press and loads the lower back in extension.',fix:'Squeeze the glutes, pull the ribs down, and lower the weight until the trunk stays vertical.',risk:{lumbar:'Lower back over-arched'}},
+    {key:'front',label:'Bar pressed out in front',why:'A bar held ahead of the shoulders has a long moment arm on the shoulder and the lower back for the whole rep.',fix:'Keep the bar close to the face and move the head through once the bar clears it.'}],
+  pose(t,f){
+    const p={ankle:ANK.slice(),knee:[.03,.5,0],hip:[.035,.93,0]};
+    let ph=(-2-5*sin(Math.PI*t))*D;p.bow=0;
+    if(f==='arch'){ph=(-6-12*smooth(t*1.4))*D;p.bow=-.055*smooth(t*1.4);}
+    p.sh=[p.hip[0]+L.trunk*sin(ph),p.hip[1]+L.trunk*cos(ph),.19];
+    const dz=.07,xEnd=f==='front'?.2:0;
+    const xoff=f==='front'?lerp(.12,.2,t):.12*(1-smooth((t-.4)/.45));
+    const topY=p.sh[1]+Math.sqrt(LA*LA-dz*dz-xEnd*xEnd)-.012;
+    p.bar=[p.sh[0]+xoff,lerp(p.sh[1]+.02,topY,t),0];p.barOn='hands';
+    p.hand=[p.bar[0],p.bar[1],.26];
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,[.4,-1,.5]);
+    return p;
+  }
+},
+row:{
+  name:'Bent-over barbell row',tab:'Bent-over row',
+  tag:'The torso holds a fixed hinge while the arms pull the bar to the lower ribs.',
+  view:[-.85,.85,-.1,1.9],plateR:.225,support:'feet',spine:'upper',legs:'upper',
+  load:{type:'bar',label:'Bar weight',def:70,max:160,heavy:110},
+  arms:['lumbar','hip'],readouts:['trunk','elbow','hip'],
+  muscles:{lats:[.9,'prime','shoulder'],traps:[.8,'prime','const'],biceps:[.65,'syn','elbow'],delts:[.6,'syn','shoulder'],erectors:[.75,'stab','lumbar'],hams:[.5,'stab','hip'],glutes:[.45,'stab','hip'],forearms:[.6,'stab','const']},
+  phases:[['Pull','con','Lead with the elbows and pull the bar to the lower ribs. The torso does not move.'],
+          ['Squeeze','hold','Shoulder blades together. Pause without shrugging.'],
+          ['Lower','ecc','Let the arms straighten under control and the shoulder blades spread.'],
+          ['Hang','rest','Arms long, back flat, hips pushed back.']],
+  check:['Hinge at the hips until the torso is 45–60° forward','Knees soft, weight over mid-foot','Back flat and neck in line with the spine','Elbows travel back at about 45° from the body','Torso angle stays the same from first rep to last'],
+  faults:[
+    {key:'heave',label:'Torso swings up to heave the bar',why:'Standing up with each rep uses the hips to throw the bar, so the lats and upper back do less work and the lower back takes a jolt at the bottom of every rep.',fix:'Lower the weight and hold the hinge still. Only the arms and shoulder blades move.'},
+    {key:'round',label:'Back rounds over the bar',why:'A flexed spine under a long moment arm shifts the load from the back muscles to the discs and ligaments.',fix:'Push the hips back, lift the chest, and bend the knees a little more to find a flat back.',risk:{lumbar:'Spine flexing under load'}}],
+  pose(t,f){
+    const h=f==='heave'?smooth(t):0;
+    const ph=(58-26*h)*D;
+    const p=standLegs(2,28-9*h);
+    p.sh=[p.hip[0]+L.trunk*sin(ph),p.hip[1]+L.trunk*cos(ph),.19];
+    const u=[sin(ph),cos(ph)],ant=[u[1],-u[0]];
+    const s=[p.sh[0]-.04,p.sh[1]-Math.sqrt(LA*LA-.04*.04-.06*.06),0];
+    const e=[p.hip[0]+u[0]*.275+ant[0]*.15,p.hip[1]+u[1]*.275+ant[1]*.15,0];
+    p.bar=lerpV(s,e,t);p.barOn='hands';
+    p.hand=[p.bar[0],p.bar[1],.25];
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,[-.7,1,.4]);
+    p.bow=f==='round'?.075:0;
+    return p;
+  }
+},
+pushup:{
+  name:'Push-up',tab:'Push-up',
+  tag:'A moving plank. The body stays in one straight line from heels to head.',
+  view:[-1.55,.5,-.1,1.05],plateR:0,support:'plank',spine:'lower',legs:'lower',
+  load:{type:'vest',label:'Weight vest',def:0,max:40,heavy:40},
+  arms:['shoulder'],readouts:['elbow','flare'],
+  muscles:{pecs:[.85,'prime','shoulder'],triceps:[.75,'prime','shoulder'],delts:[.65,'syn','shoulder'],abs:[.55,'stab','lumbar'],quads:[.25,'stab','const'],glutes:[.25,'stab','const']},
+  phases:[['Lower','ecc','Bend the elbows back at about 45° and lower the whole body as one piece.'],
+          ['Bottom','hold','Chest a fist above the floor. Hips level with the shoulders.'],
+          ['Press','con','Push the floor away and keep the ribs and hips moving together.'],
+          ['Top','rest','Arms straight, shoulder blades spread, glutes and abs tight.']],
+  check:['Hands under the shoulders, a little wider than the chest','Squeeze glutes and abs so the hips cannot sag','Elbows point back at roughly 45°, not straight out','Neck long, eyes on the floor just ahead of the hands','Chest reaches the floor before the hips or chin do'],
+  faults:[
+    {key:'sag',label:'Hips sag toward the floor',why:'When the abs let go, the lower back hangs in extension and the push-up stops training the trunk.',fix:'Tuck the pelvis slightly and squeeze the glutes. Raise the hands on a bench if the line cannot be held.',risk:{lumbar:'Lower back hanging in extension'}},
+    {key:'flare',label:'Elbows flared straight out',why:'Elbows at 90° make a T shape that pinches the front of the shoulder at the bottom of each rep.',fix:'Turn the hands out a little and aim the elbows back, so the body makes an arrow shape and not a T.',risk:{shoulder:'Shoulder pinched at 90°'}}],
+  pose(t,f){
+    const p={toe:[-1.27,.03,0],ankle:[-1.31,.13,0],heel:[-1.36,.17,0]};
+    const Dn=L.shank+L.thigh+L.trunk,shY=lerp(.62,.17,t),th=Math.asin((shY-.13)/Dn),d=[cos(th),sin(th),0];
+    p.knee=add(p.ankle,mul(d,L.shank));p.hip=add(p.knee,mul(d,L.thigh));p.sh=add(p.hip,mul(d,L.trunk));p.sh[2]=.19;
+    p.bow=0;
+    if(f==='sag'){const s=.11*(.6+.4*t);p.hip[1]-=s;p.knee[1]-=s*.35;p.bow=-.035;}
+    p.hand=[0,.03,.27];
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,f==='flare'?[-.1,.2,1]:[-1,.2,.8]);
+    return p;
+  }
+},
+pullup:{
+  name:'Pull-up',tab:'Pull-up',
+  tag:'A vertical pull from a dead hang until the chin clears the bar.',
+  view:[-1,1,-.05,2.55],plateR:0,support:'hang',spine:'lower',legs:'lower',
+  load:{type:'belt',label:'Added weight',def:0,max:50,heavy:40},
+  arms:['shoulder','elbow'],readouts:['elbow','trunk'],
+  muscles:{lats:[.95,'prime','shoulder'],biceps:[.8,'prime','elbow'],traps:[.65,'syn','const'],delts:[.45,'syn','shoulder'],forearms:[.75,'stab','const'],abs:[.45,'stab','const']},
+  phases:[['Pull','con','Pull the shoulder blades down first, then drive the elbows toward the ribs.'],
+          ['Top','hold','Chin over the bar with the chest lifted toward it.'],
+          ['Lower','ecc','Come down under control for two to three seconds.'],
+          ['Hang','rest','Arms straight, shoulders active, legs slightly in front of the body.']],
+  check:['Grip a little wider than the shoulders, thumbs around the bar','Start every rep from straight arms','Ribs down and legs together, slightly in front','Elbows travel down and back toward the ribs','No swinging between reps'],
+  faults:[
+    {key:'kip',label:'Swinging and kicking for height',why:'The legs throw the body upward, so the lats and arms do less of the pull, and the shoulders catch the full body weight at the bottom of each swing.',fix:'Pause in a still hang before every rep. Use a band or slow lowering reps to build the strength first.',risk:{shoulder:'Jolt at the bottom of the swing'}}],
+  pose(t,f){
+    const p={};
+    p.hand=[0,2.3,.30];
+    p.sh=[lerp(0,-.1,t),lerp(2.3-.632,2.17,t),.19];
+    const kip=f==='kip';
+    const ph=(kip?12-30*t:-2-12*t)*D;
+    p.hip=[p.sh[0]-L.trunk*sin(ph),p.sh[1]-L.trunk*cos(ph),0];
+    const a=(kip?-28+68*t:6+8*t)*D,b=a-(kip?28*(1-t)+4:6)*D;
+    p.knee=[p.hip[0]+L.thigh*sin(a),p.hip[1]-L.thigh*cos(a),0];
+    p.ankle=[p.knee[0]+L.shank*sin(b),p.knee[1]-L.shank*cos(b),0];
+    p.toe=[p.ankle[0]+.13*cos(b)+.09*sin(b),p.ankle[1]+.13*sin(b)-.09*cos(b),0];
+    p.heel=[p.ankle[0]-.04,p.ankle[1]-.05,0];
+    p.elbow=ik3(p.sh,p.hand,L.upper,L.fore,[.25,-1,.8]);
+    p.bow=kip?-.04*(1-t):0;
+    p.rig=[0,2.3];
+    return p;
+  }
+},
+curl:{
+  name:'Barbell biceps curl',tab:'Biceps curl',
+  tag:'The elbow is the only joint that moves. Load on the biceps peaks when the forearm is level.',
+  view:[-.85,.85,-.1,1.9],plateR:.13,support:'feet',spine:'upper',legs:'upper',
+  load:{type:'bar',label:'Bar weight',def:30,max:70,heavy:45},
+  arms:['elbow'],readouts:['elbow','trunk'],
+  muscles:{biceps:[.95,'prime','elbow'],forearms:[.65,'syn','elbow'],delts:[.3,'stab','shoulder'],abs:[.25,'stab','const'],erectors:[.25,'stab','lumbar'],traps:[.2,'stab','const']},
+  phases:[['Curl','con','Bend the elbows and keep the upper arms pinned to the ribs.'],
+          ['Squeeze','hold','Bar near the shoulders with the elbows still under them.'],
+          ['Lower','ecc','Straighten the arms slowly. The lowering half builds as much as the lift.'],
+          ['Bottom','rest','Arms almost straight, shoulders back, no rest on the thighs.']],
+  check:['Stand tall with a shoulder-width, palms-up grip','Elbows stay at the sides, just in front of the hips','Wrists straight, not curled back','Torso stays still from start to finish','Lower all the way until the arms are nearly straight'],
+  faults:[
+    {key:'swing',label:'Leaning back and swinging',why:'The hips and lower back throw the bar through the hardest part of the lift, so the biceps miss the range where they work most, and the lower back arches under load.',fix:'Stand with the back against a wall, or lower the weight until the torso stays still.',risk:{lumbar:'Arching back to throw the bar'}},
+    {key:'drift',label:'Elbows drift forward',why:'Raising the elbows brings the bar over the elbow joint at the top, which takes tension off the biceps and hands the work to the front of the shoulders.',fix:'Keep the elbows pointing at the floor and stop the curl when the forearms are just short of vertical.'}],
+  pose(t,f){
+    const p={ankle:ANK.slice(),knee:[.03,.5,0],hip:[.035,.93,0]};
+    const ph=(f==='swing'?-2-17*smooth(t*1.3):-1)*D;
+    p.sh=[p.hip[0]+L.trunk*sin(ph),p.hip[1]+L.trunk*cos(ph),.2];
+    const be=(f==='drift'?32*smooth(t):f==='swing'?10*t:0)*D;
+    p.elbow=[p.sh[0]+L.upper*sin(be),p.sh[1]-L.upper*cos(be),.2];
+    const al=lerp(12,142,t)*D+be;
+    p.hand=[p.elbow[0]+L.fore*sin(al),p.elbow[1]-L.fore*cos(al),.2];
+    p.bar=[p.hand[0],p.hand[1],0];p.barOn='hands';
+    p.bow=f==='swing'?-.04*smooth(t):0;
+    return p;
+  }
+}
+};
+const ORDER=['squat','deadlift','bench','ohp','row','pushup','pullup','curl'];
+const MNAME={quads:'Quadriceps',hams:'Hamstrings',glutes:'Glutes',calves:'Calves',erectors:'Spinal erectors',abs:'Abdominals',lats:'Lats',pecs:'Chest',traps:'Traps, rhomboids',delts:'Deltoids',biceps:'Biceps',triceps:'Triceps',forearms:'Forearms, grip'};
+const ROLE={prime:'Prime mover',syn:'Assists',stab:'Stabilizes'};
+const JNAME={shoulder:'Shoulder',elbow:'Elbow',lumbar:'Lower back',hip:'Hip',knee:'Knee',ankle:'Ankle'};
+const JREF={shoulder:110,elbow:80,lumbar:350,hip:220,knee:220,ankle:120};
+const JORDER=['shoulder','elbow','lumbar','hip','knee','ankle'];
+const PTYPE={ecc:'Lowering phase (eccentric)',con:'Lifting phase (concentric)',hold:'Pause',rest:'Start position'};
+const RLAB={knee:'Knee bend',hip:'Hip bend',trunk:'Torso lean',elbow:'Elbow bend',flare:'Elbow flare'};
+
+/* ---------- physics ---------- */
+function physics(p,ex,loadKg){
+  const W=loadKg*G,w=k=>MS[k]*BM*G,F=[];
+  const push=(lv,f,pos)=>F.push({lv,f,pos});
+  push(1,2*w('fore'),lerpV(p.elbow,p.hand,.5));
+  push(2,2*w('upper'),lerpV(p.sh,p.elbow,.436));
+  push(3,w('head'),p.head);
+  push(3,.8*w('trunk'),trunkAt(p,.6).p);
+  push(4,.2*w('trunk'),trunkAt(p,.1).p);
+  push(5,2*w('thigh'),lerpV(p.hip,p.knee,.433));
+  push(6,2*w('shank'),lerpV(p.knee,p.ankle,.433));
+  push(7,2*w('foot'),lerpV(p.heel,p.toe,.5));
+  if(W>0){
+    if(ex.load.type==='bar')p.barOn==='back'?push(3,W,p.bar):push(0,W,p.hand);
+    else if(ex.load.type==='vest')push(3,W,trunkAt(p,.75).p);
+    else push(4,W,p.hip);
+  }
+  let tot=0,mx=0,my=0;F.forEach(e=>{tot+=e.f;mx+=e.f*e.pos[0];my+=e.f*e.pos[1];});
+  const com=[mx/tot,my/tot];
+  if(ex.support==='plank'){
+    const xt=p.toe[0];let m=0;F.forEach(e=>m+=e.f*(e.pos[0]-xt));
+    const R=m/(p.hand[0]-xt);push(0,-R,p.hand);push(7,-(tot-R),p.toe);
+  }else if(ex.support==='hang')push(0,-tot,p.hand);
+  const sag=(J,k,side)=>{if(side==='none')return 0;let m=0;F.forEach(e=>{if(side==='upper'?e.lv<=k:e.lv>k)m+=e.f*(e.pos[0]-J[0]);});return Math.abs(m);};
+  const arm=(J,k)=>{let a=0,b=0;F.forEach(e=>{if(e.lv<=k){a+=e.f/2*(e.pos[2]-J[2]);b+=e.f/2*(e.pos[0]-J[0]);}});return Math.hypot(a,b);};
+  const M={elbow:arm(p.elbow,1),shoulder:arm(p.sh,2),lumbar:sag(p.lumbar,3,ex.spine),hip:sag(p.hip,4,ex.legs)/2,knee:sag(p.knee,5,ex.legs)/2,ankle:sag(p.ankle,6,ex.legs)/2};
+  return {M,com,loadX:p.bar?p.bar[0]:p.hand[0]};
+}
+function readout(key,p){
+  if(key==='knee')return 180-angle3(p.hip,p.knee,p.ankle);
+  if(key==='hip')return 180-angle3([p.sh[0],p.sh[1],0],p.hip,p.knee);
+  if(key==='trunk')return Math.abs(Math.atan2(p.sh[0]-p.hip[0],p.sh[1]-p.hip[1])/D);
+  if(key==='elbow')return 180-angle3(p.sh,p.elbow,p.hand);
+  if(key==='flare'){const e=sub(p.elbow,p.sh),s=Math.sign(p.hip[0]-p.sh[0])||1;return Math.atan2(Math.abs(e[2]),e[0]*s)/D;}
+  return 0;
+}
+
+/* ---------- state ---------- */
+const S={ex:'squat',fault:null,s:0,playing:true,speed:1,unit:'lb',load:{},hot:null};
+ORDER.forEach(k=>S.load[k]=EX[k].load.def);
+let AN=null;
+function analyse(){
+  const ex=EX[S.ex],ld=S.load[S.ex],N=40;
+  const ref={},cur={},path=[];
+  JORDER.forEach(j=>{ref[j]=0;cur[j]=0;});
+  for(let i=0;i<=N;i++){
+    const t=i/N;
+    const a=physics(finish(ex.pose(t,null)),ex,ld).M;
+    const pc=finish(ex.pose(t,S.fault));const b=physics(pc,ex,ld).M;
+    JORDER.forEach(j=>{ref[j]=Math.max(ref[j],a[j]);cur[j]=Math.max(cur[j],b[j]);});
+    if(pc.bar)path.push(pc.bar);
+  }
+  AN={ref,cur,path};
+}
+const SEG=[.4,.1,.4,.1];
+function phaseAt(s){let a=0;for(let i=0;i<4;i++){if(s<a+SEG[i]||i===3)return {i,u:clamp((s-a)/SEG[i],0,1)};a+=SEG[i];}}
+function depth(s){const {i,u}=phaseAt(s);return i===0?smooth(u):i===1?1:i===2?1-smooth(u):0;}
+function activations(ex,M,ptype){
+  const out={},ld=S.load[S.ex],hv=ex.load.heavy;
+  const lf=ex.load.type==='bar'?.55+.45*Math.min(1,ld/hv):.8+.2*Math.min(1,ld/hv);
+  const pf=ptype==='con'?1:ptype==='ecc'?.8:.9;
+  for(const k in ex.muscles){
+    const [peak,role,drv]=ex.muscles[k];
+    const rel=drv==='const'||AN.ref[drv]<5?1:clamp(M[drv]/AN.ref[drv],0,1.3);
+    const fl=role==='prime'?.22:role==='syn'?.4:.6;
+    out[k]=clamp(peak*(fl+(1-fl)*rel)*pf*lf,0,1);
+  }
+  return out;
+}
+
+/* ---------- canvas ---------- */
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let CW=800,CH=500,dpr=1,C={};
+function readTheme(){
+  const cs=getComputedStyle(document.documentElement);
+  ['bg','panel','stage','ink','muted','line','accent','joint','warn','body','body-edge','idle'].forEach(k=>C[k]=cs.getPropertyValue('--'+k).trim());
+  const h=C.idle.replace('#','');C.idleRGB=[0,2,4].map(i=>parseInt(h.substr(i,2),16));
+}
+function heat(a){
+  a=clamp(a,0,1);const st=[C.idleRGB,[241,178,52],[226,60,48]];
+  const i=a<.5?0:1,u=a<.5?a/.5:(a-.5)/.5;
+  return 'rgb('+[0,1,2].map(k=>Math.round(lerp(st[i][k],st[i+1][k],u))).join(',')+')';
+}
+function resize(){
+  const r=cv.parentElement.getBoundingClientRect();dpr=Math.min(2.5,window.devicePixelRatio||1);
+  CW=Math.max(200,r.width);CH=Math.max(200,r.height);cv.width=Math.round(CW*dpr);cv.height=Math.round(CH*dpr);
+}
+let K=1,OX=0,OY=0;
+const X=x=>OX+x*K,Y=y=>OY-y*K;
+function setView(vb){
+  K=Math.min(CW/(vb[1]-vb[0]),CH/(vb[3]-vb[2]));
+  OX=(CW-K*(vb[1]-vb[0]))/2-vb[0]*K;OY=CH+vb[2]*K;
+}
+function limb(pts,wm,ctl){
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(let pass=0;pass<2;pass++){
+    ctx.beginPath();ctx.moveTo(X(pts[0][0]),Y(pts[0][1]));
+    if(ctl)ctx.quadraticCurveTo(X(ctl[0]),Y(ctl[1]),X(pts[1][0]),Y(pts[1][1]));
+    else for(let i=1;i<pts.length;i++)ctx.lineTo(X(pts[i][0]),Y(pts[i][1]));
+    ctx.strokeStyle=pass?C.body:C['body-edge'];ctx.lineWidth=wm*K+(pass?0:2.4);ctx.stroke();
+  }
+}
+function ribbon(fn,t0,t1,off,w){
+  const N=12,A=[],B=[];
+  for(let i=0;i<=N;i++){const u=i/N,q=fn(lerp(t0,t1,u)),b=w*Math.pow(sin(Math.PI*u),.7);
+    A.push([q.p[0]+q.n[0]*(off+b),q.p[1]+q.n[1]*(off+b)]);B.push([q.p[0]+q.n[0]*(off-b),q.p[1]+q.n[1]*(off-b)]);}
+  return A.concat(B.reverse());
+}
+function musclePolys(p){
+  const th=t=>segAt(p.hip,p.knee,t),sk=t=>segAt(p.knee,p.ankle,t),ua=t=>segAt(p.sh,p.elbow,t),fa=t=>segAt(p.elbow,p.hand,t),tr=t=>trunkAt(p,t);
+  const h0=tr(0),gc=[p.hip[0]-h0.n[0]*.065+h0.u[0]*.03,p.hip[1]-h0.n[1]*.065+h0.u[1]*.03],gl=[];
+  for(let i=0;i<20;i++){const a=i/20*Math.PI*2;gl.push([gc[0]+h0.u[0]*cos(a)*.095+h0.n[0]*sin(a)*.07,gc[1]+h0.u[1]*cos(a)*.095+h0.n[1]*sin(a)*.07]);}
+  return {
+    leg:{calves:ribbon(sk,.04,.62,-.02,.028),hams:ribbon(th,.12,.92,-.036,.032),quads:ribbon(th,.08,.94,.03,.038)},
+    trunk:{glutes:gl,lats:ribbon(tr,.36,.86,-.015,.045),erectors:ribbon(tr,.05,.78,-.078,.026),abs:ribbon(tr,.08,.62,.08,.022),pecs:ribbon(tr,.7,.94,.066,.034),traps:ribbon(tr,.8,1.1,-.068,.03)},
+    arm:{triceps:ribbon(ua,.24,.95,-.021,.022),biceps:ribbon(ua,.3,.95,.019,.022),delts:ribbon(ua,-.16,.42,0,.05),forearms:ribbon(fa,.04,.72,0,.03)}
+  };
+}
+function drawPolys(group,act){
+  for(const k in group){
+    const g=group[k];ctx.beginPath();g.forEach((q,i)=>i?ctx.lineTo(X(q[0]),Y(q[1])):ctx.moveTo(X(q[0]),Y(q[1])));ctx.closePath();
+    ctx.fillStyle=heat(act[k]||0);ctx.fill();
+    const hot=S.hot===k;ctx.strokeStyle=hot?C.ink:C['body-edge'];ctx.lineWidth=hot?2.5:1;ctx.stroke();
+  }
+}
+function drawBar(pos,r){
+  if(r>0){ctx.beginPath();ctx.arc(X(pos[0]),Y(pos[1]),r*K,0,7);ctx.globalAlpha=.07;ctx.fillStyle=C.ink;ctx.fill();ctx.globalAlpha=.55;ctx.strokeStyle=C.ink;ctx.lineWidth=1.6;ctx.stroke();ctx.globalAlpha=1;}
+  ctx.beginPath();ctx.arc(X(pos[0]),Y(pos[1]),Math.max(3,.022*K),0,7);ctx.fillStyle=C.ink;ctx.fill();
+}
+function label(x,y,txt,col,align,sub){
+  ctx.font='600 12px Barlow, sans-serif';const w1=ctx.measureText(txt).width;
+  let w2=0;if(sub){ctx.font='500 11px Barlow, sans-serif';w2=ctx.measureText(sub).width;}
+  const w=Math.max(w1,w2)+12,h=sub?32:19;let x0=align<0?x-w:x;x0=clamp(x0,4,CW-w-4);const y0=clamp(y-h/2,4,CH-h-4);
+  ctx.globalAlpha=.9;ctx.fillStyle=C.panel;ctx.beginPath();ctx.roundRect(x0,y0,w,h,5);ctx.fill();ctx.globalAlpha=1;
+  ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillStyle=col;ctx.font='600 12px Barlow, sans-serif';ctx.fillText(txt,x0+6,y0+10);
+  if(sub){ctx.font='500 11px Barlow, sans-serif';ctx.fillText(sub,x0+6,y0+23);}
+}
+function dash(x1,y1,x2,y2,col,w,pat){ctx.save();ctx.setLineDash(pat||[5,5]);ctx.strokeStyle=col;ctx.lineWidth=w||1.2;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
+
+function draw(p,ph,act,now){
+  const ex=EX[S.ex],fault=ex.faults.find(f=>f.key===S.fault),risk=fault&&fault.risk||{};
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,CW,CH);setView(ex.view);
+  // floor
+  ctx.strokeStyle=C.line;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,Y(0));ctx.lineTo(CW,Y(0));ctx.stroke();
+  ctx.fillStyle=C.line;ctx.globalAlpha=.35;ctx.fillRect(0,Y(0),CW,CH-Y(0));ctx.globalAlpha=1;
+  // props
+  if(S.ex==='bench'){
+    ctx.fillStyle=C.line;ctx.beginPath();ctx.roundRect(X(-.4),Y(.44),.98*K,.075*K,4);ctx.fill();
+    ctx.fillRect(X(-.3),Y(.37),.035*K,.37*K);ctx.fillRect(X(.42),Y(.37),.035*K,.37*K);
+  }
+  if(p.rig){ctx.strokeStyle=C.line;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(X(-.28),0);ctx.lineTo(X(-.28),Y(0));ctx.moveTo(X(-.28),Y(2.3));ctx.lineTo(X(0),Y(2.3));ctx.stroke();}
+  const mech=document.getElementById('tMech').checked,showM=document.getElementById('tMus').checked,showJ=document.getElementById('tJoint').checked;
+  // load line + bar path
+  if(mech){
+    const top=p.bar?p.bar[1]:p.hand[1];
+    dash(X(ph.loadX),Y(top),X(ph.loadX),Y(0),C.accent,1.4);
+    if(AN.path.length){ctx.save();ctx.setLineDash([2,4]);ctx.strokeStyle=C.muted;ctx.lineWidth=1.6;ctx.beginPath();AN.path.forEach((q,i)=>i?ctx.lineTo(X(q[0]),Y(q[1])):ctx.moveTo(X(q[0]),Y(q[1])));ctx.stroke();ctx.restore();}
+  }
+  // body
+  limb([p.heel,p.toe],.055);limb([p.ankle,lerpV(p.heel,p.toe,.3)],.06);
+  limb([p.knee,p.ankle],.10);limb([p.hip,p.knee],.15);
+  const mp=musclePolys(p);
+  if(showM)drawPolys(mp.leg,act);
+  limb([p.sh,p.head],.08);
+  limb([p.hip,p.sh],.22,p.ctl);
+  for(let pass=0;pass<2;pass++){ctx.beginPath();ctx.arc(X(p.head[0]),Y(p.head[1]),.1*K+(pass?0:1.2),0,7);ctx.fillStyle=pass?C.body:C['body-edge'];ctx.fill();}
+  if(showM)drawPolys(mp.trunk,act);
+  if(p.bar&&p.barOn==='back')drawBar(p.bar,ex.plateR);
+  if(ex.load.type==='belt'&&S.load[S.ex]>0){const b=[p.hip[0]+.02,p.hip[1]-.2];ctx.strokeStyle=C.ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X(p.hip[0]),Y(p.hip[1]));ctx.lineTo(X(b[0]),Y(b[1]));ctx.stroke();drawBar(b,.1);}
+  limb([p.sh,p.elbow],.085);limb([p.elbow,p.hand],.07);
+  if(showM)drawPolys(mp.arm,act);
+  if(p.bar&&p.barOn==='hands')drawBar(p.bar,ex.plateR);
+  if(p.rig){ctx.beginPath();ctx.arc(X(0),Y(2.3),Math.max(4,.02*K),0,7);ctx.fillStyle=C.ink;ctx.fill();}
+  // mechanics overlays
+  const J={shoulder:p.sh,elbow:p.elbow,lumbar:p.lumbar,hip:p.hip,knee:p.knee,ankle:p.ankle};
+  if(mech){
+    ex.arms.forEach(j=>{
+      const q=J[j],x1=X(q[0]),x2=X(ph.loadX),y=Y(q[1]);
+      let dist=Math.abs(ph.loadX-q[0]);
+      if(j==='shoulder'||j==='elbow')dist=Math.hypot(ph.loadX-q[0],p.hand[2]-q[2]);
+      ctx.strokeStyle=C.accent;ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.moveTo(x2,y-5);ctx.lineTo(x2,y+5);ctx.stroke();
+      if(dist>.015)label((x1+x2)/2-18,y-15,Math.round(dist*100)+' cm',C.accent,1);
+    });
+    if(ex.support==='feet'){
+      const cx=X(ph.com[0]),fy=Y(0);
+      ctx.strokeStyle=C.ink;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(X(p.heel[0]-.02),fy+5);ctx.lineTo(X(p.toe[0]+.02),fy+5);ctx.stroke();
+      ctx.fillStyle=C.ink;ctx.beginPath();ctx.moveTo(cx,fy+7);ctx.lineTo(cx-6,fy+17);ctx.lineTo(cx+6,fy+17);ctx.closePath();ctx.fill();
+      ctx.font='500 11px Barlow, sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillStyle=C.muted;ctx.fillText('balance point',clamp(cx,40,CW-40),fy+19);
+    }
+  }
+  // joints
+  if(showJ){
+    const side={shoulder:-1,elbow:1,lumbar:-1,hip:-1,knee:1,ankle:1},LB=[];
+    JORDER.forEach(j=>{
+      const m=ph.M[j],fr=Math.min(1.4,m/JREF[j]),q=J[j],flag=risk[j];
+      if(fr<.06&&!flag)return;
+      const r=6+24*Math.sqrt(fr),col=flag?C.warn:C.joint,x=X(q[0]),y=Y(q[1]);
+      if(flag){const pu=(now/900)%1;ctx.beginPath();ctx.arc(x,y,r+4+pu*14,0,7);ctx.strokeStyle=col;ctx.globalAlpha=.5*(1-pu);ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;}
+      ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.globalAlpha=.18;ctx.fillStyle=col;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=col;ctx.lineWidth=2.2;ctx.stroke();
+      ctx.beginPath();ctx.arc(x,y,2.6,0,7);ctx.fillStyle=col;ctx.fill();
+      if(fr>.14||flag)LB.push({x:x+side[j]*(r+7),y,t:JNAME[j]+' '+Math.round(m)+' N·m',col,a:side[j],sub:flag||null,h:flag?32:19});
+    });
+    LB.sort((a,b)=>a.y-b.y);
+    LB.forEach((b,i)=>{for(let n=0;n<i;n++){const a=LB[n];if(a.a===b.a&&Math.abs(a.x-b.x)<120){const need=(a.h+b.h)/2+3;if(b.y-a.y<need)b.y=a.y+need;}}});
+    LB.forEach(b=>label(b.x,b.y,b.t,b.col,b.a,b.sub));
+  }
+}
+
+/* ---------- DOM ---------- */
+const $=id=>document.getElementById(id);
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
+const ICON={play:'<svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg>',pause:'<svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>'};
+let jRows={},mRows={},rRows={};
+function fmtLoad(kg){return S.unit==='kg'?(Math.round(kg*2)/2)+' kg':Math.round(kg*KG_LB/5)*5+' lb';}
+function buildTabs(){
+  const t=$('tabs');
+  ORDER.forEach(k=>{const b=el('button',null,EX[k].tab);b.setAttribute('role','tab');b.dataset.k=k;b.onclick=()=>selectEx(k,true);t.appendChild(b);});
+}
+function syncLoad(){
+  const ex=EX[S.ex],r=$('load');
+  if(S.unit==='kg'){r.min=0;r.max=ex.load.max;r.step=2.5;r.value=S.load[S.ex];}
+  else{r.min=0;r.max=Math.round(ex.load.max*KG_LB/5)*5;r.step=5;r.value=Math.round(S.load[S.ex]*KG_LB/5)*5;}
+  $('loadLabel').textContent=ex.load.label;$('loadOut').textContent=fmtLoad(S.load[S.ex]);
+}
+function buildLists(){
+  const ex=EX[S.ex];
+  const jb=$('joints');jb.textContent='';jRows={};
+  const fault=ex.faults.find(f=>f.key===S.fault),risk=fault&&fault.risk||{};
+  JORDER.forEach(j=>{
+    if(Math.max(AN.ref[j],AN.cur[j])<8&&!risk[j])return;
+    const r=el('div','r'+(risk[j]?' flag':''));const nm=el('div','nm');nm.appendChild(el('b',null,JNAME[j]));if(risk[j])nm.appendChild(el('small',null,risk[j]));
+    const tr=el('div','track'),fill=el('div','fill'),tick=el('div','tick');tr.append(fill,tick);
+    const val=el('div','val');const num=el('span');const d=el('small');val.append(num,d);
+    const mx=Math.max(AN.ref[j],AN.cur[j],1)*1.05;
+    if(S.fault){tick.style.display='block';tick.style.left=(AN.ref[j]/mx*100)+'%';
+      const pc=AN.ref[j]>8?Math.round((AN.cur[j]/AN.ref[j]-1)*100):0;
+      if(Math.abs(pc)>=5)d.textContent='peak '+(pc>0?'+':'')+pc+'%';}
+    if(risk[j])fill.style.background='var(--warn)';
+    r.append(nm,tr,val);jb.appendChild(r);jRows[j]={fill,num,mx};
+  });
+  const mb=$('muscles');mb.textContent='';mRows={};
+  Object.keys(ex.muscles).sort((a,b)=>ex.muscles[b][0]-ex.muscles[a][0]).forEach(k=>{
+    const r=el('div','r mus');const nm=el('div','nm');nm.append(el('b',null,MNAME[k]),el('small',null,ROLE[ex.muscles[k][1]]));
+    const tr=el('div','track'),fill=el('div','fill');tr.appendChild(fill);const val=el('div','val');
+    r.append(nm,tr,val);r.onmouseenter=()=>S.hot=k;r.onmouseleave=()=>S.hot=null;mb.appendChild(r);mRows[k]={fill,val};
+  });
+}
+function buildFaults(){
+  const ex=EX[S.ex],fb=$('faults');fb.textContent='';
+  const mk=(key,label,cls)=>{const b=el('button',cls,label);b.setAttribute('aria-pressed',String(S.fault===key));b.onclick=()=>{S.fault=key;analyse();buildFaults();buildLists();};fb.appendChild(b);};
+  mk(null,'Correct form','ok');ex.faults.forEach(f=>mk(f.key,f.label));
+  const w=$('why');w.textContent='';const f=ex.faults.find(x=>x.key===S.fault);
+  if(f){const a=el('p');a.append(el('b',null,'Why it matters. '),document.createTextNode(f.why));const b=el('p');b.append(el('b',null,'Fix. '),document.createTextNode(f.fix));w.append(a,b);if(S.fault)w.append(el('p','muted','The black tick on each joint bar marks the peak with correct form.'));}
+  else w.append(el('p','muted','Pick a common mistake to see how the position and the joint loads change.'));
+}
+function selectEx(k,setHash){
+  S.ex=k;S.fault=null;S.s=0;
+  const ex=EX[k];
+  [...$('tabs').children].forEach(b=>b.setAttribute('aria-selected',String(b.dataset.k===k)));
+  $('exName').textContent=ex.name;$('exTag').textContent=ex.tag;
+  const ph=$('phases');ph.textContent='';ex.phases.forEach(x=>ph.appendChild(el('span',null,x[0])));
+  const ck=$('check');ck.textContent='';ex.check.forEach(c=>ck.appendChild(el('li',null,c)));
+  const rd=$('readouts');rd.textContent='';rRows={};
+  ex.readouts.forEach(r=>{const d=el('div');const b=el('b');d.append(document.createTextNode(RLAB[r]),b);rd.appendChild(d);rRows[r]=b;});
+  syncLoad();analyse();buildFaults();buildLists();
+  if(setHash){try{history.replaceState(null,'','#'+k);}catch(e){location.hash=k;}}
+}
+function setPlaying(v){S.playing=v;const b=$('play');b.innerHTML=v?ICON.pause:ICON.play;b.setAttribute('aria-label',v?'Pause':'Play');}
+
+let lastPh=-1,lastEx='';
+function frame(now){
+  const dt=Math.min(.1,(now-(frame.t||now))/1000);frame.t=now;
+  if(S.playing){S.s=(S.s+dt*S.speed/4.5)%1;$('scrub').value=Math.round(S.s*1000);}
+  const ex=EX[S.ex],{i}=phaseAt(S.s),t=depth(S.s);
+  const p=finish(ex.pose(t,S.fault)),ph=physics(p,ex,S.load[S.ex]),act=activations(ex,ph.M,ex.phases[i][1]);
+  draw(p,ph,act,now);
+  if(i!==lastPh||S.ex!==lastEx){
+    lastPh=i;lastEx=S.ex;
+    $('phName').textContent=ex.phases[i][0];$('phType').textContent=PTYPE[ex.phases[i][1]];
+    $('cuePhase').textContent=ex.phases[i][0];$('cueText').textContent=ex.phases[i][2];
+    [...$('phases').children].forEach((s,n)=>s.classList.toggle('on',n===i));
+  }
+  for(const j in jRows){const r=jRows[j];r.fill.style.width=clamp(ph.M[j]/r.mx*100,0,100)+'%';r.num.textContent=Math.round(ph.M[j])+' N·m';}
+  for(const k in mRows){const r=mRows[k],a=act[k]||0;r.fill.style.width=(a*100)+'%';r.fill.style.background=heat(.25+.75*a);r.val.textContent=Math.round(a*100)+'%';}
+  for(const k in rRows)rRows[k].textContent=Math.round(readout(k,p))+'°';
+  requestAnimationFrame(frame);
+}
+
+/* ---------- wiring ---------- */
+buildTabs();readTheme();resize();
+new ResizeObserver(resize).observe($('stage'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readTheme);
+new MutationObserver(readTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+$('play').onclick=()=>setPlaying(!S.playing);
+$('scrub').oninput=e=>{setPlaying(false);S.s=Math.min(.999,e.target.value/1000);};
+$('load').oninput=e=>{const v=+e.target.value;S.load[S.ex]=S.unit==='kg'?v:v/KG_LB;$('loadOut').textContent=fmtLoad(S.load[S.ex]);analyse();buildLists();};
+const segGroup=(id,fn)=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;[...$(id).children].forEach(x=>x.setAttribute('aria-pressed',String(x===b)));fn(b.dataset.v);});
+segGroup('speed',v=>S.speed=+v);
+segGroup('units',v=>{S.unit=v;syncLoad();});
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|BUTTON|SELECT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();setPlaying(!S.playing);}});
+const fromHash=()=>{const h=location.hash.replace('#','');return EX[h]?h:null;};
+window.addEventListener('hashchange',()=>{const h=fromHash();if(h&&h!==S.ex)selectEx(h,false);});
+selectEx(fromHash()||'squat',false);
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){S.s=.45;$('scrub').value=450;setPlaying(false);}else setPlaying(true);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
