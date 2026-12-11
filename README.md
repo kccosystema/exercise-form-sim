@@ -4,9 +4,13 @@ An interactive side-view simulator of eight strength exercises: squat, deadlift,
 
 It shows which muscles work through each rep, the estimated load on each joint, form cues for every phase, and how common mistakes change the position and the joint loads.
 
+## Rep grader
+
+`analyze.html` grades reps from an uploaded side-view video. A pose-tracking model (MediaPipe Pose Landmarker, Apache-2.0, vendored under `vendor/mediapipe/`) finds the joints in each frame in the browser; the video is never uploaded. Fixed rules then count reps and score each one. Scores are only as good as the tracking.
+
 ## Run it
 
-It is a single static page with no build step. Open `index.html` in a browser, or serve the folder:
+It is a single static page with no build step. Serve the folder (the rep grader needs a server to load its model):
 
 ```bash
 npx serve .

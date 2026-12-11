@@ -9,6 +9,10 @@ This note is for a new session picking the work up on a local machine. It covers
 - It simulates eight lifts from the side: squat, deadlift, bench press, overhead press, bent-over row, push-up, pull-up, biceps curl.
 - The owner has seen it, said it looks good, and asked for a more realistic lifter. The agreed direction is a 3D rigged **female** figure.
 
+## Rep grader (added after the simulator)
+
+`analyze.html` is a second, separate page: upload a side-view video, MediaPipe Pose Landmarker (vendored in `vendor/mediapipe/`, about 28 MB) tracks the joints in the browser, and rule-based checks in the `LIFTS` table count reps and score each one. It opens on built-in demo data. It has been tested with the demo data and with a clip containing no person; it has **not** been tested on a real lifting video, so thresholds in `LIFTS` are untuned. `index.html` only links to it, so the 3D rebuild can leave it alone, but keep that link.
+
 ## The task
 
 Replace the 2D capsule figure with a 3D rigged female model that the viewer can orbit, keeping everything the current page does.
